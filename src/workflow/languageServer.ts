@@ -8,12 +8,13 @@ import {BaseLanguageClient, LanguageClientOptions} from "vscode-languageclient";
 import {LanguageClient as BrowserLanguageClient} from "vscode-languageclient/browser";
 import {LanguageClient as NodeLanguageClient, ServerOptions, TransportKind} from "vscode-languageclient/node";
 import {userAgent} from "../api/api";
-import {getSession} from "../auth/auth";
+import {getSession, newSession} from "../auth/auth";
 import {getGitHubContext} from "../git/repository";
 import {WorkflowSelector, ActionSelector} from "./documentSelector";
 import {getGitHubApiUri, useEnterprise} from "../configuration/configuration";
 
 let client: BaseLanguageClient;
+const RefreshSessionTokenRequest = "actions/sessionTokenRefresh";
 
 /** Helper function determining whether we are executing with node runtime */
 function isNode(): boolean {
@@ -24,8 +25,9 @@ export async function initLanguageServer(context: vscode.ExtensionContext) {
   const session = await getSession();
 
   const ghContext = await getGitHubContext();
-  const initializationOptions: InitializationOptions = {
+  const initializationOptions: InitializationOptions & {sessionTokenRefreshRequest: string} = {
     sessionToken: session?.accessToken,
+    sessionTokenRefreshRequest: RefreshSessionTokenRequest,
     userAgent: userAgent,
     gitHubApiUrl: useEnterprise() ? getGitHubApiUri() : undefined,
     repos: ghContext?.repos.map(repo => ({
@@ -77,6 +79,11 @@ export async function initLanguageServer(context: vscode.ExtensionContext) {
     const uri = vscode.Uri.parse(event?.path);
     const content = await vscode.workspace.fs.readFile(uri);
     return new TextDecoder().decode(content);
+  });
+
+  client.onRequest(RefreshSessionTokenRequest, async () => {
+    const refreshed = await newSession("Refresh GitHub authentication for Actions metadata.");
+    return refreshed.accessToken;
   });
 
   return client.start();
